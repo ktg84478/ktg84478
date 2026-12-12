@@ -6,51 +6,47 @@ from prophet import Prophet
 from prophet.plot import plot_plotly
 from plotly import graph_objs as go
 
-START = datetime.now() - relativedelta(years=10)
-START = START.strftime("%Y-%m-%d")
+START = (datetime.now() - relativedelta(years=10)).strftime("%Y-%m-%d")
 TODAY = datetime.today().strftime("%Y-%m-%d")
 
 st.title("Grier's Stock Prediction")
 
-stocks = ("AAPL","GOOG","MSFT","GME","DKNG")
+stocks = ("AAPL", "GOOG", "MSFT", "GME", "DKNG")
 selected_stock = st.selectbox("Select TICKR for Prediction", stocks)
+forecast_days = st.slider("# of Days to Predict Ahead...", 1, 30)
 
-n_years = st.slider("# of Days to Predict Ahead...", 1, 30)
-period = n_years # * 365
 
-@st.cache ##Caches the selected tickr
+@st.cache
 def load_data(ticker):
     data = yf.download(ticker, START, TODAY)
-    data.reset_index(inplace=True) #This will put the date in the very first column
-    return data
+    return data.reset_index()
 
 data_load_state = st.text("Load Data...")
 data = load_data(selected_stock)
 data_load_state.text("Loading data...done!")
 
 
-def plot_raw_data():
+def plot_raw_data(data):
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=data['Date'], y=data['Open'], name = 'stock_open'))
-    fig.add_trace(go.Scatter(x=data['Date'], y=data['Close'], name = 'stock_close'))
-    fig.layout.update(title_text = "Time Series Data", xaxis_rangeslider_visible = True)
+    fig.add_trace(go.Scatter(x=data["Date"], y=data["Open"], name="stock_open"))
+    fig.add_trace(go.Scatter(x=data["Date"], y=data["Close"], name="stock_close"))
+    fig.layout.update(title_text="Time Series Data", xaxis_rangeslider_visible=True)
     st.plotly_chart(fig)
 
-plot_raw_data()
 
-#Forecasting 
-df_train = data[['Date', "Close"]]
-df_train = df_train.rename(columns = {"Date":"ds", "Close":"y"})##how prophet is expecting data
+def forecast_prices(data, days):
+    training_data = data[["Date", "Close"]].rename(columns={"Date": "ds", "Close": "y"})
+    model = Prophet()
+    model.fit(training_data)
+    future = model.make_future_dataframe(periods=days)
+    return model, model.predict(future)
 
-m = Prophet()
-m.fit(df_train)
-future = m.make_future_dataframe(periods=period)
-forecast = m.predict(future)
+
+plot_raw_data(data)
+model, forecast = forecast_prices(data, forecast_days)
 
 st.subheader("Forecast Data")
-st.write(forecast[["ds", "yhat"]].rename(columns = {"ds":"Date", "yhat":"Predicted Value"}).set_index("Date").tail(n_years))
-st.write("Forecast Data: {}".format(selected_stock))
-fig1 = plot_plotly(m, forecast)
-st.plotly_chart(fig1)
-
-
+forecast_table = forecast[["ds", "yhat"]].rename(columns={"ds": "Date", "yhat": "Predicted Value"})
+st.write(forecast_table.set_index("Date").tail(forecast_days))
+st.write(f"Forecast Data: {selected_stock}")
+st.plotly_chart(plot_plotly(model, forecast))
